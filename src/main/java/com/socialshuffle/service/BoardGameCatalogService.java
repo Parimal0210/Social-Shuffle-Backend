@@ -600,4 +600,299 @@ public class BoardGameCatalogService {
         if (!categories.isEmpty()) return categories.get(0);
         return "Strategy";
     }
+
+    // =========================================================================
+    // Bulk Conquered Game Import Resolver (Case-Insensitive, Autocorrect, Dedup)
+    // =========================================================================
+
+    private static final Set<String> IGNORED_IMPORT_HEADERS = Set.of(
+            "game", "games", "game name", "game names", "board game", "board games",
+            "boardgame", "boardgames", "board game name", "game title", "title", "titles",
+            "name", "names", "games played", "conquered games", "conquered game",
+            "sr no", "s no", "sl no", "serial no", "no"
+    );
+
+    private static final Set<String> MINOR_TITLE_WORDS = Set.of(
+            "of", "the", "and", "in", "to", "for", "on", "at", "a", "an", "de", "la"
+    );
+
+    private static final class ImportCandidate {
+        String name;
+        final String norm;
+        final String compact;
+        String genre;
+        String players;
+        String duration;
+        String libraryGameId;
+        int priority;
+
+        ImportCandidate(String name, String norm, String compact, String genre, String players, String duration, String libraryGameId, int priority) {
+            this.name = name;
+            this.norm = norm;
+            this.compact = compact;
+            this.genre = genre;
+            this.players = players;
+            this.duration = duration;
+            this.libraryGameId = libraryGameId;
+            this.priority = priority;
+        }
+    }
+
+    public Map<String, Object> resolveImportedGames(Map<String, Object> body) {
+        refreshCatalogIfNeeded(false);
+        Map<String, Object> safeBody = body != null ? body : Collections.emptyMap();
+
+        List<String> rawNames = new ArrayList<>();
+        Object rawObj = safeBody.get("rawNames");
+        if (rawObj instanceof List<?> list) {
+            int limit = Math.min(list.size(), 1000);
+            for (int i = 0; i < limit; i++) {
+                Object v = list.get(i);
+                if (v != null) rawNames.add(String.valueOf(v));
+            }
+        }
+
+        Set<String> seenKeys = new HashSet<>();
+        Object existingObj = safeBody.get("existingNames");
+        if (existingObj instanceof List<?> list) {
+            for (Object v : list) {
+                if (v == null) continue;
+                String norm = normalizeImportTitle(String.valueOf(v));
+                if (!norm.isEmpty()) {
+                    seenKeys.add(norm);
+                    seenKeys.add("c:" + norm.replace(" ", ""));
+                }
+            }
+        }
+
+        Map<String, ImportCandidate> byNorm = new LinkedHashMap<>();
+        Map<String, ImportCandidate> byCompact = new HashMap<>();
+        List<ImportCandidate> candidateList = new ArrayList<>();
+
+        // 1. Library games from payload (highest priority)
+        Object libObj = safeBody.get("libraryGames");
+        if (libObj instanceof List<?> libList) {
+            int idx = 0;
+            for (Object itemObj : libList) {
+                if (itemObj instanceof Map<?, ?> m) {
+                    String gName = m.get("name") != null ? String.valueOf(m.get("name")).trim() : "";
+                    if (gName.isEmpty()) continue;
+                    String gId = m.get("id") != null ? String.valueOf(m.get("id")).trim() : null;
+                    String gCat = m.get("category") != null ? String.valueOf(m.get("category")).trim() : "Strategy";
+                    String gPlayers = m.get("players") != null ? String.valueOf(m.get("players")).trim() : "2-4 Players";
+                    String gDur = m.get("duration") != null ? String.valueOf(m.get("duration")).trim() : "45-60 mins";
+                    registerImportCandidate(byNorm, byCompact, candidateList, gName, gCat, gPlayers, gDur,
+                            (gId != null && !gId.isEmpty()) ? gId : null, 10000 - idx);
+                    idx++;
+                }
+            }
+        }
+
+        // 2. Top 4,000 ranked BGG catalog entries from cache
+        List<CatalogEntry> snapshot = catalogCache;
+        int catalogLimit = Math.min(snapshot.size(), 4000);
+        for (int i = 0; i < catalogLimit; i++) {
+            CatalogEntry entry = snapshot.get(i);
+            registerImportCandidate(byNorm, byCompact, candidateList,
+                    entry.name(), entry.genre(), entry.players(), entry.duration(),
+                    null, 2000 - Math.min(i, 1999));
+        }
+
+        List<Map<String, Object>> resolved = new ArrayList<>();
+        for (String raw : rawNames) {
+            String cleaned = cleanRawImportInput(raw);
+            if (cleaned.isEmpty()) continue;
+            String rawNorm = normalizeImportTitle(cleaned);
+            if (rawNorm.isEmpty() || IGNORED_IMPORT_HEADERS.contains(rawNorm)) continue;
+
+            ImportCandidate matched = fuzzyMatchImportCandidate(cleaned, byNorm, byCompact, candidateList);
+            String finalName = matched != null ? matched.name : formatFallbackImportTitle(cleaned);
+            String finalNorm = normalizeImportTitle(finalName);
+            String finalCompact = finalNorm.replace(" ", "");
+
+            if (finalNorm.isEmpty() || seenKeys.contains(finalNorm) || seenKeys.contains("c:" + finalCompact)) {
+                continue;
+            }
+            seenKeys.add(finalNorm);
+            seenKeys.add("c:" + finalCompact);
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", finalName);
+            item.put("genre", matched != null && matched.genre != null && !matched.genre.isEmpty() ? matched.genre : "Strategy");
+            item.put("players", matched != null && matched.players != null && !matched.players.isEmpty() ? matched.players : "2-4 Players");
+            item.put("duration", matched != null && matched.duration != null && !matched.duration.isEmpty() ? matched.duration : "45-60 mins");
+            if (matched != null && matched.libraryGameId != null && !matched.libraryGameId.isEmpty()) {
+                item.put("libraryGameId", matched.libraryGameId);
+            }
+            resolved.add(item);
+        }
+
+        return Map.of("games", resolved);
+    }
+
+    private void registerImportCandidate(Map<String, ImportCandidate> byNorm,
+                                         Map<String, ImportCandidate> byCompact,
+                                         List<ImportCandidate> list,
+                                         String name, String genre, String players, String duration,
+                                         String libraryGameId, int priority) {
+        String norm = normalizeImportTitle(name);
+        if (norm.isEmpty()) return;
+        String compact = norm.replace(" ", "");
+        ImportCandidate existing = byNorm.get(norm);
+        if (existing != null) {
+            if (priority > existing.priority) {
+                existing.name = name;
+                if (genre != null && !genre.isEmpty()) existing.genre = genre;
+                if (players != null && !players.isEmpty()) existing.players = players;
+                if (duration != null && !duration.isEmpty()) existing.duration = duration;
+                if (libraryGameId != null && !libraryGameId.isEmpty()) existing.libraryGameId = libraryGameId;
+                existing.priority = priority;
+            }
+            return;
+        }
+        ImportCandidate cand = new ImportCandidate(name, norm, compact, genre, players, duration, libraryGameId, priority);
+        byNorm.put(norm, cand);
+        byCompact.putIfAbsent(compact, cand);
+        list.add(cand);
+    }
+
+    private ImportCandidate fuzzyMatchImportCandidate(String cleaned,
+                                                      Map<String, ImportCandidate> byNorm,
+                                                      Map<String, ImportCandidate> byCompact,
+                                                      List<ImportCandidate> list) {
+        String norm = normalizeImportTitle(cleaned);
+        if (norm.isEmpty()) return null;
+
+        ImportCandidate exact = byNorm.get(norm);
+        if (exact != null) return exact;
+
+        String compact = norm.replace(" ", "");
+        ImportCandidate compactExact = byCompact.get(compact);
+        if (compactExact != null) return compactExact;
+
+        int allowed = maxAllowedImportDistance(norm.length());
+        if (allowed <= 0) {
+            if (norm.length() == 3) {
+                ImportCandidate bestShort = null;
+                for (ImportCandidate entry : list) {
+                    if (entry.priority < 1800 || entry.norm.length() != 4) continue;
+                    if (entry.norm.charAt(0) != norm.charAt(0)) continue;
+                    if (damerauLevenshtein(norm, entry.norm) == 1) {
+                        if (bestShort == null || entry.priority > bestShort.priority) {
+                            bestShort = entry;
+                        }
+                    }
+                }
+                return bestShort;
+            }
+            return null;
+        }
+
+        ImportCandidate bestEntry = null;
+        int bestDist = Integer.MAX_VALUE;
+        double bestSimilarity = -1.0;
+
+        for (ImportCandidate entry : list) {
+            int lenDiff = Math.abs(entry.norm.length() - norm.length());
+            int compactLenDiff = Math.abs(entry.compact.length() - compact.length());
+            if (lenDiff > allowed && compactLenDiff > allowed) continue;
+
+            if (norm.length() <= 5) {
+                boolean sameFirst = !entry.norm.isEmpty() && entry.norm.charAt(0) == norm.charAt(0);
+                boolean transposedFirstTwo = norm.length() >= 2 && entry.norm.length() >= 2
+                        && entry.norm.charAt(0) == norm.charAt(1)
+                        && entry.norm.charAt(1) == norm.charAt(0);
+                if (!sameFirst && !transposedFirstTwo) continue;
+            }
+
+            int dNorm = lenDiff <= allowed ? damerauLevenshtein(norm, entry.norm) : allowed + 1;
+            int dCompact = compactLenDiff <= allowed ? damerauLevenshtein(compact, entry.compact) : allowed + 1;
+            int dist = Math.min(dNorm, dCompact);
+            if (dist > allowed) continue;
+
+            int maxLen = Math.max(norm.length(), entry.norm.length());
+            double similarity = 1.0 - ((double) dist / Math.max(1, maxLen));
+            if (similarity < 0.72) continue;
+
+            if (bestEntry == null
+                    || dist < bestDist
+                    || (dist == bestDist && similarity > bestSimilarity)
+                    || (dist == bestDist && Math.abs(similarity - bestSimilarity) < 0.001 && entry.priority > bestEntry.priority)) {
+                bestEntry = entry;
+                bestDist = dist;
+                bestSimilarity = similarity;
+            }
+        }
+        return bestEntry;
+    }
+
+    private String cleanRawImportInput(String raw) {
+        if (raw == null) return "";
+        return raw.replaceFirst("^\\s*(?:[-*•–—]+|\\d+\\s*[.)\\-:]\\s*)+", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private String normalizeImportTitle(String value) {
+        if (value == null) return "";
+        return value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .trim();
+    }
+
+    private int maxAllowedImportDistance(int len) {
+        if (len <= 3) return 0;
+        if (len <= 5) return 1;
+        if (len <= 9) return 2;
+        if (len <= 15) return 3;
+        return Math.min(4, (int) Math.floor(len * 0.24));
+    }
+
+    private int damerauLevenshtein(String a, String b) {
+        int m = a.length();
+        int n = b.length();
+        if (m == 0) return n;
+        if (n == 0) return m;
+        if (a.equals(b)) return 0;
+
+        int[][] dp = new int[m + 1][n + 1];
+        for (int i = 0; i <= m; i++) dp[i][0] = i;
+        for (int j = 0; j <= n; j++) dp[0][j] = j;
+
+        for (int i = 1; i <= m; i++) {
+            for (int j = 1; j <= n; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                int val = Math.min(Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + cost);
+                if (i > 1 && j > 1
+                        && a.charAt(i - 1) == b.charAt(j - 2)
+                        && a.charAt(i - 2) == b.charAt(j - 1)) {
+                    val = Math.min(val, dp[i - 2][j - 2] + 1);
+                }
+                dp[i][j] = val;
+            }
+        }
+        return dp[m][n];
+    }
+
+    private String formatFallbackImportTitle(String raw) {
+        String cleaned = cleanRawImportInput(raw);
+        if (cleaned.isEmpty()) return "";
+        boolean hasLower = cleaned.matches(".*[a-z].*");
+        boolean hasUpper = cleaned.matches(".*[A-Z].*");
+        if (hasLower && hasUpper) return cleaned;
+
+        String[] words = cleaned.toLowerCase(Locale.ROOT).split(" ");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) sb.append(' ');
+            String w = words[i];
+            if (w.isEmpty()) continue;
+            if (i > 0 && MINOR_TITLE_WORDS.contains(w)) {
+                sb.append(w);
+            } else {
+                sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+            }
+        }
+        return sb.toString();
+    }
 }

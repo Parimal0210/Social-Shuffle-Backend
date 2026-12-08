@@ -1,16 +1,16 @@
 package com.socialshuffle.controller;
 
 import com.socialshuffle.model.ShuffleEvent;
+import com.socialshuffle.model.Volunteer;
 import com.socialshuffle.repository.ShuffleEventRepository;
+import com.socialshuffle.repository.VolunteerRepository;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 @RestController
 @RequestMapping("/api/events")
@@ -18,11 +18,14 @@ import java.util.UUID;
 public class EventController {
 
     private final ShuffleEventRepository eventRepository;
+    private final VolunteerRepository volunteerRepository;
     private final NotificationController notificationController;
 
     public EventController(ShuffleEventRepository eventRepository,
+                           VolunteerRepository volunteerRepository,
                            NotificationController notificationController) {
         this.eventRepository = eventRepository;
+        this.volunteerRepository = volunteerRepository;
         this.notificationController = notificationController;
     }
 
@@ -73,6 +76,7 @@ public class EventController {
             if (updates.getDescription() != null) existing.setDescription(updates.getDescription());
             if (updates.getNotes() != null) existing.setNotes(updates.getNotes());
             if (updates.getPlannedGames() != null) existing.setPlannedGames(updates.getPlannedGames());
+            if (updates.getAssignedVolunteerIds() != null) existing.setAssignedVolunteerIds(updates.getAssignedVolunteerIds());
             if (updates.getStatus() != null) existing.setStatus(updates.getStatus());
             if (updates.getCoverImage() != null) existing.setCoverImage(updates.getCoverImage());
             if (updates.getMapLocation() != null) existing.setMapLocation(updates.getMapLocation());
@@ -80,6 +84,92 @@ public class EventController {
             ShuffleEvent saved = eventRepository.save(existing);
             return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/{id}/volunteers")
+    @CacheEvict(value = {"events", "communityStats"}, allEntries = true)
+    public ResponseEntity<?> assignEventVolunteers(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        Optional<ShuffleEvent> eventOpt = eventRepository.findById(id);
+        if (eventOpt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Event not found"));
+        }
+        ShuffleEvent event = eventOpt.get();
+        List<String> incomingIds = new ArrayList<>();
+        if (body != null && body.get("volunteerIds") instanceof List<?> rawList) {
+            Set<String> dedup = new LinkedHashSet<>();
+            for (Object item : rawList) {
+                if (item != null && !String.valueOf(item).trim().isEmpty()) {
+                    dedup.add(String.valueOf(item).trim());
+                }
+            }
+            incomingIds.addAll(dedup);
+        }
+
+        String nowIso = Instant.now().toString();
+        event.setAssignedVolunteerIds(incomingIds);
+        event.setUpdatedAt(nowIso);
+        ShuffleEvent savedEvent = eventRepository.save(event);
+
+        // Build lookup of all events for recalculating latest volunteered event per volunteer
+        Map<String, ShuffleEvent> eventsById = new HashMap<>();
+        for (ShuffleEvent ev : eventRepository.findAll()) {
+            eventsById.put(ev.getId(), ev);
+        }
+
+        Set<String> selectedSet = new HashSet<>(incomingIds);
+        List<Volunteer> allVolunteers = volunteerRepository.findAll();
+        List<Volunteer> updatedVolunteers = new ArrayList<>();
+
+        for (Volunteer vol : allVolunteers) {
+            List<String> currentEvents = new ArrayList<>(vol.getVolunteeredEventIds() != null ? vol.getVolunteeredEventIds() : Collections.emptyList());
+            boolean wasAssigned = currentEvents.contains(id);
+            boolean isNowAssigned = selectedSet.contains(vol.getId());
+
+            if (isNowAssigned && !wasAssigned) {
+                currentEvents.add(id);
+            } else if (!isNowAssigned && wasAssigned) {
+                currentEvents.removeIf(id::equals);
+            } else {
+                continue;
+            }
+
+            vol.setVolunteeredEventIds(currentEvents);
+            // Recompute latest volunteered event from assigned event IDs sorted by date descending
+            ShuffleEvent latestEvent = null;
+            for (String evId : currentEvents) {
+                ShuffleEvent candidate = eventsById.get(evId);
+                if (candidate != null) {
+                    if (latestEvent == null || safeDate(candidate.getDate()).compareTo(safeDate(latestEvent.getDate())) > 0) {
+                        latestEvent = candidate;
+                    }
+                }
+            }
+            if (latestEvent != null) {
+                vol.setLastVolunteeredEventId(latestEvent.getId());
+                vol.setLastVolunteeredEventTitle(latestEvent.getTitle());
+                vol.setLastVolunteeredDate(latestEvent.getDate());
+            } else if (id.equals(vol.getLastVolunteeredEventId())) {
+                vol.setLastVolunteeredEventId(null);
+                vol.setLastVolunteeredEventTitle(null);
+                vol.setLastVolunteeredDate(null);
+            }
+            vol.setUpdatedAt(nowIso);
+            updatedVolunteers.add(vol);
+        }
+
+        if (!updatedVolunteers.isEmpty()) {
+            volunteerRepository.saveAll(updatedVolunteers);
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "event", savedEvent,
+                "volunteers", volunteerRepository.findAllByOrderByNameAsc()
+        ));
+    }
+
+    private String safeDate(String dateStr) {
+        return dateStr != null ? dateStr : "";
     }
 
     @PostMapping("/{id}/duplicate")

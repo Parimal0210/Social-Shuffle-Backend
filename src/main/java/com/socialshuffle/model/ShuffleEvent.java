@@ -60,6 +60,10 @@ public class ShuffleEvent implements Serializable {
     @Column(name = "planned_games", columnDefinition = "TEXT")
     private List<String> plannedGames = new ArrayList<>();
 
+    @Convert(converter = StringListConverter.class)
+    @Column(name = "assigned_volunteer_ids", columnDefinition = "TEXT")
+    private List<String> assignedVolunteerIds = new ArrayList<>();
+
     @Column(name = "status", length = 50)
     private String status; // "upcoming", "active", "completed", "archived"
 
@@ -194,6 +198,14 @@ public class ShuffleEvent implements Serializable {
 
     public void setPlannedGames(List<String> plannedGames) {
         this.plannedGames = plannedGames != null ? plannedGames : new ArrayList<>();
+    }
+
+    public List<String> getAssignedVolunteerIds() {
+        return assignedVolunteerIds;
+    }
+
+    public void setAssignedVolunteerIds(List<String> assignedVolunteerIds) {
+        this.assignedVolunteerIds = assignedVolunteerIds != null ? assignedVolunteerIds : new ArrayList<>();
     }
 
     public String getStatus() {

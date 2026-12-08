@@ -23,6 +23,7 @@ public class CommunityController {
     private final EventFeedbackRepository feedbackRepository;
     private final SafetyReportRepository safetyReportRepository;
     private final VolunteerApplicationRepository volunteerRepository;
+    private final VolunteerRepository trackedVolunteerRepository;
     private final CommunityStatsRepository communityStatsRepository;
     private final ParticipantRepository participantRepository;
     private final GameRepository gameRepository;
@@ -39,6 +40,7 @@ public class CommunityController {
     public CommunityController(EventFeedbackRepository feedbackRepository,
                                SafetyReportRepository safetyReportRepository,
                                VolunteerApplicationRepository volunteerRepository,
+                               VolunteerRepository trackedVolunteerRepository,
                                CommunityStatsRepository communityStatsRepository,
                                ParticipantRepository participantRepository,
                                GameRepository gameRepository,
@@ -51,6 +53,7 @@ public class CommunityController {
         this.feedbackRepository = feedbackRepository;
         this.safetyReportRepository = safetyReportRepository;
         this.volunteerRepository = volunteerRepository;
+        this.trackedVolunteerRepository = trackedVolunteerRepository;
         this.communityStatsRepository = communityStatsRepository;
         this.participantRepository = participantRepository;
         this.gameRepository = gameRepository;
@@ -165,7 +168,7 @@ public class CommunityController {
         map.put("eventsHostedLabel", "Weekly");
         map.put("eventsHostedNumeric", 36);
         map.put("neighborhoods", Arrays.asList("Koregaon Park", "Baner", "Viman Nagar", "Kalyani Nagar", "FC Road", "Kothrud", "Wakad", "Bavdhan"));
-        map.put("heroHeadline", "Pune's Friendliest Board Game Meetups");
+        map.put("heroHeadline", "Pune's Coolest Board Game Meetups");
         map.put("heroSchedule", "Every Saturday & Sunday across Pune's top cafes");
         map.put("heroDescription", "Show up solo or with friends. Learn any game in 5 minutes and share unforgettable tabletop evenings across Pune.");
         map.put("communityTagline", "Roll Dice. Meet Pune.");
@@ -284,6 +287,40 @@ public class CommunityController {
         return volunteerRepository.findById(id).map(app -> {
             app.setStatus(finalStatus.trim());
             VolunteerApplication saved = volunteerRepository.save(app);
+            if ("Accepted".equalsIgnoreCase(saved.getStatus())) {
+                boolean exists = trackedVolunteerRepository.findByApplicationId(saved.getId()).isPresent()
+                        || (saved.getEmail() != null && !saved.getEmail().isBlank() && trackedVolunteerRepository.findByEmailIgnoreCase(saved.getEmail().trim()).isPresent());
+                if (!exists) {
+                    String nowIso = Instant.now().toString();
+                    Volunteer vol = new Volunteer();
+                    vol.setId("tvol-" + saved.getId());
+                    vol.setName(saved.getName());
+                    vol.setEmail(saved.getEmail() != null ? saved.getEmail().trim().toLowerCase() : null);
+                    vol.setPhone(saved.getPhone());
+                    vol.setArea(saved.getArea() != null && !saved.getArea().isBlank() ? saved.getArea() : "Pune");
+                    List<String> resps = saved.getPreferredResponsibilities();
+                    String joined = resps != null ? String.join(" ", resps).toLowerCase() : "";
+                    String cat = "Game Master";
+                    if (joined.contains("explainer") || joined.contains("teacher") || joined.contains("game master")) cat = "Game Master";
+                    else if (joined.contains("content") || joined.contains("photo") || joined.contains("shoot")) cat = "Content Shooting";
+                    else if (joined.contains("manage") || joined.contains("coord")) cat = "Management";
+                    else if (joined.contains("welcome") || joined.contains("desk")) cat = "Welcome Desk";
+                    vol.setCategory(cat);
+                    vol.setJoinedDate(saved.getSubmittedAt() != null && saved.getSubmittedAt().length() >= 10
+                            ? saved.getSubmittedAt().substring(0, 10)
+                            : java.time.LocalDate.now().toString());
+                    vol.setNotes(saved.getSkills());
+                    vol.setStatus("active");
+                    vol.setApplicationId(saved.getId());
+                    if (saved.getEmail() != null && !saved.getEmail().isBlank()) {
+                        participantRepository.findByEmailIgnoreCase(saved.getEmail().trim())
+                                .ifPresent(p -> vol.setParticipantId(p.getId()));
+                    }
+                    vol.setCreatedAt(nowIso);
+                    vol.setUpdatedAt(nowIso);
+                    trackedVolunteerRepository.save(vol);
+                }
+            }
             return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
     }

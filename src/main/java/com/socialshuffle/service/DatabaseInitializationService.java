@@ -86,6 +86,32 @@ public class DatabaseInitializationService implements CommandLineRunner {
             jdbcTemplate.execute("DROP TABLE IF EXISTS participant_badges CASCADE");
             jdbcTemplate.execute("DROP TABLE IF EXISTS badge_levels CASCADE");
             jdbcTemplate.execute("ALTER TABLE participant_conquered_games DROP COLUMN IF EXISTS players, DROP COLUMN IF EXISTS duration");
+            jdbcTemplate.execute("ALTER TABLE events ADD COLUMN IF NOT EXISTS assigned_volunteer_ids TEXT");
+            jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS volunteers (
+                  id VARCHAR(64) PRIMARY KEY,
+                  name VARCHAR(255) NOT NULL,
+                  email VARCHAR(150),
+                  phone VARCHAR(50),
+                  area VARCHAR(150),
+                  category VARCHAR(100) NOT NULL DEFAULT 'Game Master',
+                  joined_date VARCHAR(50),
+                  notes TEXT,
+                  status VARCHAR(30) NOT NULL DEFAULT 'active',
+                  participant_id VARCHAR(64),
+                  application_id VARCHAR(64),
+                  volunteered_event_ids TEXT,
+                  manual_events_count INTEGER NOT NULL DEFAULT 0,
+                  free_events_used INTEGER NOT NULL DEFAULT 0,
+                  last_volunteered_event_id VARCHAR(64),
+                  last_volunteered_event_title VARCHAR(255),
+                  last_volunteered_date VARCHAR(50),
+                  created_at VARCHAR(50),
+                  updated_at VARCHAR(50)
+                )
+                """);
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_volunteers_email ON volunteers (email)");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_volunteers_status ON volunteers (status)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_pcg_part_lib_norm ON participant_conquered_games (participant_id, library_game_id, normalized_name)");
             jdbcTemplate.execute("DELETE FROM otp_verifications WHERE expires_at < (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint");
 

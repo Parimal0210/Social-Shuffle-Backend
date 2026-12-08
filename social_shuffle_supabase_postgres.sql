@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS events (
     description TEXT,
     notes TEXT,
     planned_games TEXT,
+    assigned_volunteer_ids TEXT,
     status VARCHAR(50) DEFAULT 'upcoming',
     cover_image TEXT,
     map_location TEXT,
@@ -728,6 +729,49 @@ INSERT INTO participants (id, name, email, phone, username, area, avatar, bio, j
 ON CONFLICT (id) DO NOTHING;
 
 -- ------------------------------------------------------------------------------
+-- 22. Table structure for table: volunteers (Active Volunteer Roster & Credit Tracking)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS volunteers (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(150),
+    phone VARCHAR(50),
+    area VARCHAR(150),
+    category VARCHAR(100) NOT NULL DEFAULT 'Game Master',
+    joined_date VARCHAR(50),
+    notes TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'active',
+    participant_id VARCHAR(64),
+    application_id VARCHAR(64),
+    volunteered_event_ids TEXT,
+    manual_events_count INTEGER NOT NULL DEFAULT 0,
+    free_events_used INTEGER NOT NULL DEFAULT 0,
+    last_volunteered_event_id VARCHAR(64),
+    last_volunteered_event_title VARCHAR(255),
+    last_volunteered_date VARCHAR(50),
+    created_at VARCHAR(50),
+    updated_at VARCHAR(50)
+);
+
+CREATE INDEX IF NOT EXISTS idx_volunteers_email ON volunteers (email);
+CREATE INDEX IF NOT EXISTS idx_volunteers_status ON volunteers (status);
+
+-- Sync canonical community_stats row (`community-stats-main`)
+INSERT INTO community_stats (id, total_members, total_events, total_games, total_checkins, active_areas, payload_json, updated_at, updated_by)
+VALUES (
+    'community-stats-main',
+    1400,
+    36,
+    50,
+    0,
+    '["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","FC Road","Kothrud","Wakad","Bavdhan"]',
+    '{"id":"community-stats-main","membersCount":"1,400+","membersCountNumeric":1400,"gamesTaught":"50+","gamesTaughtNumeric":50,"soloPercentage":"80%","soloPercentageNumeric":80,"eventsHosted":"36+","eventsHostedLabel":"Weekly","eventsHostedNumeric":36,"neighborhoods":["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","FC Road","Kothrud","Wakad","Bavdhan"],"heroHeadline":"Pune''s Coolest Board Game Meetups","heroSchedule":"Every Saturday & Sunday across Pune''s top cafes","heroDescription":"Show up solo or with friends. Learn any game in 5 minutes and share unforgettable tabletop evenings across Pune.","communityTagline":"Roll Dice. Meet Pune.","whyJoinText":"Over 80% of first-timers arrive solo and leave with a new weekend tabletop crew.","curatedMatchmakingText":"Our table hosts match you by vibe, strategy depth, and group size so nobody sits on the sidelines."}',
+    '2026-12-08T00:00:00Z',
+    'System Sync'
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- ------------------------------------------------------------------------------
 -- Production Supabase Security Hardening:
 -- Enable Row Level Security (RLS) & revoke direct PostgREST access from anon/authenticated
 -- Spring Boot JDBC owner role accesses tables via authenticated REST API layer only.
@@ -743,6 +787,7 @@ ALTER TABLE public.registrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.safety_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.volunteer_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.volunteers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_stats ENABLE ROW LEVEL SECURITY;

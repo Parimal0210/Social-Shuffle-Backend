@@ -317,7 +317,7 @@ public class EmailNotificationService {
             String subject = "Welcome to Social Shuffle Pune, " + nonEmpty(name, "Shuffler") + "!";
             String body = "<p style='margin:0 0 14px 0;font-size:15px;color:#F8FAFC;'>Hey <strong>" + safeName + "</strong>,</p>"
                     + "<p style='margin:0 0 18px 0;font-size:14px;line-height:1.65;color:#CBD5E1;'>"
-                    + "Your Shuffler profile is officially live! Pull up a chair at Pune&rsquo;s friendliest tabletop board game community.</p>"
+                    + "Your Shuffler profile is officially live! Pull up a chair at Pune&rsquo;s coolest tabletop board game community.</p>"
                     + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background-color:#1A255C;border:1px solid #283677;border-radius:12px;margin-bottom:16px;'>"
                     + buildDetailRow("Weekend Meetups", "RSVP across Koregaon Park, Baner, Viman Nagar & FC Road", "#FF751F")
                     + buildDetailRow("Digital Check-In", "Instant QR pass issued automatically for every registration", "#4AB4A4")
@@ -527,6 +527,27 @@ public class EmailNotificationService {
         return dispatchEmail(email, title, html, message).success();
     }
 
+    public boolean sendVolunteerMeetupInviteEmail(String email, String name, String place, String dateTime, String customNote) {
+        String html = generateVolunteerMeetupInviteHtml(name, place, dateTime, customNote);
+        String subject = "RSVP Requested: Social Shuffle Volunteers Meetup (" + nonEmpty(dateTime, "Upcoming") + ")";
+        String plain = "Hey " + nonEmpty(name, "Volunteer") + ",\nYou are invited to our Social Shuffle Volunteers Meetup!\n"
+                + "Place: " + nonEmpty(place, "Pune") + "\nDate & Time: " + nonEmpty(dateTime, "TBA") + "\n"
+                + (customNote != null && !customNote.isBlank() ? ("\nNote: " + customNote + "\n") : "")
+                + "\nPlease reply to this email to RSVP and confirm your attendance!";
+        return dispatchEmail(email, subject, html, plain).success();
+    }
+
+    public boolean sendVolunteerEventCallEmail(String email, String name, ShuffleEvent event, String customNote) {
+        String eventTitle = event != null && event.getTitle() != null ? event.getTitle() : "Upcoming Social Shuffle Meetup";
+        String html = generateVolunteerEventCallHtml(name, event, customNote);
+        String subject = "Volunteer Call: Join the Host Team for " + eventTitle;
+        String plain = "Hey " + nonEmpty(name, "Volunteer") + ",\nWe are looking for volunteers for " + eventTitle + "!\n"
+                + (event != null ? ("Venue: " + nonEmpty(event.getVenue(), "TBA") + " (" + nonEmpty(event.getArea(), "Pune") + ")\nSchedule: " + nonEmpty(event.getTime(), nonEmpty(event.getDate(), "TBA")) + "\n") : "")
+                + (customNote != null && !customNote.isBlank() ? ("\nNote: " + customNote + "\n") : "")
+                + "\nReply to this email if you are available to volunteer (1:1 Free Event Pass applies)!";
+        return dispatchEmail(email, subject, html, plain).success();
+    }
+
     // =========================================================================
     // Context-Specific HTML Template Generators (Unified App Theme)
     // =========================================================================
@@ -675,6 +696,90 @@ public class EmailNotificationService {
                 "#FF751F",
                 body,
                 "You are receiving this announcement as a member of Social Shuffle Pune."
+        );
+    }
+
+    public String generateVolunteerMeetupInviteHtml(String recipientName, String place, String dateTime, String customNote) {
+        String safeName = escapeHtml(nonEmpty(recipientName, "Volunteer"));
+        String safePlace = escapeHtml(nonEmpty(place, "Venue to be shared"));
+        String safeDateTime = escapeHtml(nonEmpty(dateTime, "Upcoming Schedule"));
+        String rsvpMailto = "mailto:socialshuffle.pune@gmail.com?subject="
+                + URLEncoder.encode("RSVP: Volunteers Meetup (" + nonEmpty(dateTime, "Meetup") + ")", StandardCharsets.UTF_8)
+                + "&body="
+                + URLEncoder.encode("Hi Parimal & Diksha,\n\nI would love to RSVP (Yes / No) for the Volunteers Meetup at " + nonEmpty(place, "the venue") + ".\n\nName: " + nonEmpty(recipientName, ""), StandardCharsets.UTF_8);
+
+        String noteBlock = (customNote != null && !customNote.trim().isEmpty())
+                ? "<div style='background-color:#10173E;border-left:4px solid #FFD230;border-radius:8px;padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.65;color:#E2E8F0;'>"
+                  + "<div style='font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#FFD230;margin-bottom:4px;'>Organizer Note</div>"
+                  + escapeHtml(customNote).replace("\n", "<br/>") + "</div>"
+                : "";
+
+        String body = "<p style='margin:0 0 14px 0;font-size:15px;color:#F8FAFC;'>Hey <strong>" + safeName + "</strong>,</p>"
+                + "<p style='margin:0 0 18px 0;font-size:14px;line-height:1.65;color:#CBD5E1;'>"
+                + "Thank you for helping make Pune&rsquo;s board game nights unforgettable! We&rsquo;re hosting a special <strong>Volunteers Meetup</strong> to catch up, playtest new titles, and plan upcoming editions together.</p>"
+                + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background-color:#1A255C;border:1px solid #283677;border-radius:12px;margin-bottom:18px;'>"
+                + buildDetailRow("Meetup Place", safePlace, "#4AB4A4")
+                + buildDetailRow("Date &amp; Time", safeDateTime, "#FFD230")
+                + buildDetailRow("Action Required", "Please RSVP by replying to this email", "#FF751F")
+                + "</table>"
+                + noteBlock
+                + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding-top:4px;'>"
+                + "<a href='" + rsvpMailto + "' style='display:inline-block;padding:12px 26px;background-color:#FF751F;color:#FFFFFF;font-size:13px;font-weight:800;text-decoration:none;border-radius:10px;'>Confirm Your RSVP Now</a>"
+                + "</td></tr></table>";
+
+        return buildThemedEmail(
+                "VOLUNTEERS MEETUP • RSVP",
+                "Volunteers Meetup Invite!",
+                "We&rsquo;d love to see our core host crew there",
+                "#4AB4A4",
+                "#FFD230",
+                body,
+                "Reply directly to socialshuffle.pune@gmail.com to confirm your RSVP."
+        );
+    }
+
+    public String generateVolunteerEventCallHtml(String recipientName, ShuffleEvent event, String customNote) {
+        String safeName = escapeHtml(nonEmpty(recipientName, "Volunteer"));
+        String eventTitle = escapeHtml(event != null && event.getTitle() != null ? event.getTitle() : "Upcoming Social Shuffle Meetup");
+        String eventVenue = escapeHtml(event != null && event.getVenue() != null ? event.getVenue() : "Pune Venue");
+        String eventArea = escapeHtml(event != null && event.getArea() != null ? event.getArea() : "Pune");
+        String eventWhen = escapeHtml(event != null ? nonEmpty(event.getTime(), nonEmpty(event.getDate(), "Upcoming Weekend")) : "Upcoming Weekend");
+        String eventDate = escapeHtml(event != null && event.getDate() != null ? event.getDate() : "");
+        String rawTitle = event != null && event.getTitle() != null ? event.getTitle() : "Upcoming Meetup";
+
+        String rsvpMailto = "mailto:socialshuffle.pune@gmail.com?subject="
+                + URLEncoder.encode("Volunteer Availability: " + rawTitle, StandardCharsets.UTF_8)
+                + "&body="
+                + URLEncoder.encode("Hi Team,\n\nCount me in to volunteer for " + rawTitle + "!\nPreferred Role (Game Master / Content Shooting / Management / Welcome Desk): \n\nName: " + nonEmpty(recipientName, ""), StandardCharsets.UTF_8);
+
+        String noteBlock = (customNote != null && !customNote.trim().isEmpty())
+                ? "<div style='background-color:#10173E;border-left:4px solid #4AB4A4;border-radius:8px;padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.65;color:#E2E8F0;'>"
+                  + "<div style='font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#4AB4A4;margin-bottom:4px;'>Roles &amp; Host Note</div>"
+                  + escapeHtml(customNote).replace("\n", "<br/>") + "</div>"
+                : "";
+
+        String body = "<p style='margin:0 0 14px 0;font-size:15px;color:#F8FAFC;'>Hey <strong>" + safeName + "</strong>,</p>"
+                + "<p style='margin:0 0 18px 0;font-size:14px;line-height:1.65;color:#CBD5E1;'>"
+                + "We&rsquo;re assembling our volunteer crew for <strong>" + eventTitle + "</strong> and would love to know if you&rsquo;re available to pitch in!</p>"
+                + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background-color:#1A255C;border:1px solid #283677;border-radius:12px;margin-bottom:18px;'>"
+                + buildDetailRow("Upcoming Event", eventTitle, "#F8FAFC")
+                + buildDetailRow("Date &amp; Schedule", (!eventDate.isEmpty() ? eventDate + " &bull; " : "") + eventWhen, "#FFD230")
+                + buildDetailRow("Venue", eventVenue + " (" + eventArea + ")", "#4AB4A4")
+                + buildDetailRow("Volunteer Perk", "1:1 Free Event Quota (+1 Free Event Pass)", "#FF751F")
+                + "</table>"
+                + noteBlock
+                + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding-top:4px;'>"
+                + "<a href='" + rsvpMailto + "' style='display:inline-block;padding:12px 26px;background-color:#4AB4A4;color:#0C1232;font-size:13px;font-weight:800;text-decoration:none;border-radius:10px;'>I&rsquo;m Available to Volunteer</a>"
+                + "</td></tr></table>";
+
+        return buildThemedEmail(
+                "VOLUNTEER CALL • EVENT CREW",
+                "Can You Volunteer With Us?",
+                eventTitle,
+                "#FF751F",
+                "#4AB4A4",
+                body,
+                "Every event volunteered earns 1 free Social Shuffle event pass (1:1 quota)."
         );
     }
 
