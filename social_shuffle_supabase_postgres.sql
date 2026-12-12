@@ -339,6 +339,8 @@ CREATE INDEX IF NOT EXISTS idx_notif_timestamp ON notifications ("timestamp");
 CREATE INDEX IF NOT EXISTS idx_notif_read ON notifications (is_read);
 CREATE INDEX IF NOT EXISTS idx_notif_email_ts ON notifications (recipient_email, "timestamp");
 CREATE INDEX IF NOT EXISTS idx_notif_event_ts ON notifications (event_id, "timestamp");
+CREATE INDEX IF NOT EXISTS idx_notif_user_id ON notifications (user_id);
+CREATE INDEX IF NOT EXISTS idx_notif_type ON notifications (type);
 
 -- ------------------------------------------------------------------------------
 -- 16. Table structure for table: community_stats
@@ -669,19 +671,18 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- 12. Seed `notifications`
-INSERT INTO notifications (id, title, message, type, channel, recipient_email, recipient_phone, event_id, delivery_status, whatsapp_status, "timestamp", is_read)
+INSERT INTO notifications (id, title, message, type, channel, user_id, event_id, delivery_status, "timestamp", created_at, is_read)
 VALUES
 (
     'notif-1',
     'Social Shuffle #35 Live',
     'Meetup announced for Koregaon Park. Registrations are open!',
     'event',
-    'dual',
-    'birladiksha01@gmail.com',
-    '+91 92849 83072',
+    'in_app',
+    'role:participant',
     'evt-35',
     'Sent',
-    'Delivered',
+    '2026-09-29T12:00:00Z',
     '2026-09-29T12:00:00Z',
     FALSE
 )

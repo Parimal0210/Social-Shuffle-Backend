@@ -9,7 +9,9 @@ import java.util.Objects;
 @Entity
 @Table(name = "notifications", indexes = {
     @Index(name = "idx_notif_timestamp", columnList = "\"timestamp\""),
-    @Index(name = "idx_notif_read", columnList = "is_read")
+    @Index(name = "idx_notif_read", columnList = "is_read"),
+    @Index(name = "idx_notif_user_id", columnList = "user_id"),
+    @Index(name = "idx_notif_type", columnList = "type")
 })
 public class NotificationItem implements Serializable {
 
@@ -26,7 +28,7 @@ public class NotificationItem implements Serializable {
     private String message;
 
     @Column(name = "type", length = 50)
-    private String type; // event, registration, community, system
+    private String type; // event, library, announcement, registration, community, admin_safety, admin_feedback, admin_capacity, system
 
     @Column(name = "\"timestamp\"", length = 50)
     private String timestamp;

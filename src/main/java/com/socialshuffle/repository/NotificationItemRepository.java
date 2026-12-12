@@ -18,7 +18,24 @@ public interface NotificationItemRepository extends JpaRepository<NotificationIt
     @Query("SELECT n FROM NotificationItem n WHERE n.id NOT LIKE 'notif-otp-%' ORDER BY n.timestamp DESC")
     List<NotificationItem> findVisibleOrderByTimestampDesc();
 
-    @Query("SELECT n FROM NotificationItem n WHERE n.id NOT LIKE 'notif-otp-%' AND (LOWER(COALESCE(n.recipientEmail, '')) = LOWER(:email) OR n.userId = :userId OR (COALESCE(n.recipientEmail, '') = '' AND n.type IN ('event', 'community'))) ORDER BY n.timestamp DESC")
+    @Query("SELECT n FROM NotificationItem n "
+            + "WHERE n.id NOT LIKE 'notif-otp-%' "
+            + "AND (n.userId = 'role:admin' "
+            + "OR n.type IN ('admin_safety', 'admin_feedback', 'admin_capacity', 'system') "
+            + "OR n.id LIKE 'notif-admin-%') "
+            + "ORDER BY n.timestamp DESC")
+    List<NotificationItem> findVisibleForAdmin();
+
+    @Query("SELECT n FROM NotificationItem n "
+            + "WHERE n.id NOT LIKE 'notif-otp-%' "
+            + "AND COALESCE(n.userId, '') <> 'role:admin' "
+            + "AND n.id NOT LIKE 'notif-admin-%' "
+            + "AND COALESCE(n.type, '') NOT IN ('admin_safety', 'admin_feedback', 'admin_capacity', 'system') "
+            + "AND (LOWER(COALESCE(n.recipientEmail, '')) = LOWER(:email) "
+            + "OR n.userId = :userId "
+            + "OR n.userId = 'role:participant' "
+            + "OR (COALESCE(n.recipientEmail, '') = '' AND n.type IN ('event', 'library', 'announcement', 'community'))) "
+            + "ORDER BY n.timestamp DESC")
     List<NotificationItem> findVisibleForParticipant(@Param("email") String email, @Param("userId") String userId);
 
     List<NotificationItem> findByReadFalse();
@@ -36,6 +53,14 @@ public interface NotificationItemRepository extends JpaRepository<NotificationIt
 
     @Transactional
     @Modifying
-    @Query("UPDATE NotificationItem n SET n.read = true WHERE n.read = false AND (LOWER(COALESCE(n.recipientEmail, '')) = LOWER(:email) OR n.userId = :userId)")
+    @Query("UPDATE NotificationItem n SET n.read = true WHERE n.read = false "
+            + "AND (n.userId = 'role:admin' OR n.type IN ('admin_safety', 'admin_feedback', 'admin_capacity', 'system') OR n.id LIKE 'notif-admin-%')")
+    int markAdminReadFast();
+
+    @Transactional
+    @Modifying
+    @Query("UPDATE NotificationItem n SET n.read = true WHERE n.read = false "
+            + "AND COALESCE(n.userId, '') <> 'role:admin' "
+            + "AND (LOWER(COALESCE(n.recipientEmail, '')) = LOWER(:email) OR n.userId = :userId)")
     int markParticipantReadFast(@Param("email") String email, @Param("userId") String userId);
 }

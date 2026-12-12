@@ -30,6 +30,7 @@ public class CommunityController {
     private final ShuffleEventRepository eventRepository;
     private final RegistrationRepository registrationRepository;
     private final UserRepository userRepository;
+    private final NotificationItemRepository notificationRepository;
     private final EmailNotificationService emailNotificationService;
     private final ObjectMapper objectMapper;
     private final CacheManager cacheManager;
@@ -47,6 +48,7 @@ public class CommunityController {
                                ShuffleEventRepository eventRepository,
                                RegistrationRepository registrationRepository,
                                UserRepository userRepository,
+                               NotificationItemRepository notificationRepository,
                                EmailNotificationService emailNotificationService,
                                ObjectMapper objectMapper,
                                CacheManager cacheManager) {
@@ -60,6 +62,7 @@ public class CommunityController {
         this.eventRepository = eventRepository;
         this.registrationRepository = registrationRepository;
         this.userRepository = userRepository;
+        this.notificationRepository = notificationRepository;
         this.emailNotificationService = emailNotificationService;
         this.objectMapper = objectMapper;
         this.cacheManager = cacheManager;
@@ -196,6 +199,38 @@ public class CommunityController {
         if (feedback.getSubmittedAt() == null) feedback.setSubmittedAt(now);
 
         EventFeedback saved = feedbackRepository.save(feedback);
+
+        String fbNotifId = "notif-admin-feedback-" + saved.getId();
+        if (!notificationRepository.existsById(fbNotifId)) {
+            String eventLabel = (saved.getEventTitle() != null && !saved.getEventTitle().isBlank())
+                    ? saved.getEventTitle().trim()
+                    : "Social Shuffle Meetup";
+            String senderLabel = saved.isAnonymous()
+                    ? "Anonymous Shuffler"
+                    : ((saved.getParticipantName() != null && !saved.getParticipantName().isBlank())
+                            ? saved.getParticipantName().trim()
+                            : "A participant");
+            String note = (saved.getSuggestions() != null && !saved.getSuggestions().isBlank())
+                    ? (" — \"" + (saved.getSuggestions().trim().length() > 110
+                            ? saved.getSuggestions().trim().substring(0, 110) + "…"
+                            : saved.getSuggestions().trim()) + "\"")
+                    : "";
+            NotificationItem adminNotif = new NotificationItem(
+                    fbNotifId,
+                    "Feedback Submitted (" + saved.getOverallRating() + "/5): " + eventLabel,
+                    senderLabel + " rated " + eventLabel + " " + saved.getOverallRating() + "/5" + note,
+                    "admin_feedback",
+                    now,
+                    false
+            );
+            adminNotif.setCreatedAt(now);
+            adminNotif.setUserId("role:admin");
+            adminNotif.setEventId(saved.getEventId());
+            adminNotif.setChannel("dual");
+            adminNotif.setDeliveryStatus("Sent");
+            notificationRepository.save(adminNotif);
+        }
+
         emailNotificationService.sendFeedbackAdminAlertAsync(saved);
         return saved;
     }
@@ -221,6 +256,36 @@ public class CommunityController {
         if (report.getSubmittedAt() == null) report.setSubmittedAt(now);
 
         SafetyReport saved = safetyReportRepository.save(report);
+
+        String repNotifId = "notif-admin-safety-" + saved.getId();
+        if (!notificationRepository.existsById(repNotifId)) {
+            String typeLabel = (saved.getType() != null && !saved.getType().isBlank())
+                    ? saved.getType().trim()
+                    : ((saved.getCategory() != null && !saved.getCategory().isBlank()) ? saved.getCategory().trim() : "Safety Concern");
+            String reporterLabel = saved.isAnonymous()
+                    ? "Anonymous participant"
+                    : ((saved.getReporterName() != null && !saved.getReporterName().isBlank())
+                            ? saved.getReporterName().trim()
+                            : "A participant");
+            String eventContext = (saved.getEventTitle() != null && !saved.getEventTitle().isBlank())
+                    ? (" for " + saved.getEventTitle().trim())
+                    : "";
+            NotificationItem adminNotif = new NotificationItem(
+                    repNotifId,
+                    "Safety Report Submitted: " + typeLabel,
+                    reporterLabel + " submitted a safety report" + eventContext + ". Requires organizer review.",
+                    "admin_safety",
+                    now,
+                    false
+            );
+            adminNotif.setCreatedAt(now);
+            adminNotif.setUserId("role:admin");
+            adminNotif.setEventId(saved.getEventId());
+            adminNotif.setChannel("dual");
+            adminNotif.setDeliveryStatus("Sent");
+            notificationRepository.save(adminNotif);
+        }
+
         emailNotificationService.sendSafetyReportAdminAlertAsync(saved);
         return saved;
     }

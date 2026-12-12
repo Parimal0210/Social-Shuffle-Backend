@@ -1,7 +1,9 @@
 package com.socialshuffle.controller;
 
+import com.socialshuffle.model.NotificationItem;
 import com.socialshuffle.model.ShuffleEvent;
 import com.socialshuffle.model.Volunteer;
+import com.socialshuffle.repository.NotificationItemRepository;
 import com.socialshuffle.repository.ShuffleEventRepository;
 import com.socialshuffle.repository.VolunteerRepository;
 import org.springframework.cache.annotation.CacheEvict;
@@ -20,13 +22,50 @@ public class EventController {
     private final ShuffleEventRepository eventRepository;
     private final VolunteerRepository volunteerRepository;
     private final NotificationController notificationController;
+    private final NotificationItemRepository notificationRepository;
 
     public EventController(ShuffleEventRepository eventRepository,
                            VolunteerRepository volunteerRepository,
-                           NotificationController notificationController) {
+                           NotificationController notificationController,
+                           NotificationItemRepository notificationRepository) {
         this.eventRepository = eventRepository;
         this.volunteerRepository = volunteerRepository;
         this.notificationController = notificationController;
+        this.notificationRepository = notificationRepository;
+    }
+
+    private boolean isPublishedStatus(String status) {
+        if (status == null || status.trim().isEmpty()) return true;
+        String s = status.trim().toLowerCase();
+        return "upcoming".equals(s) || "active".equals(s) || "published".equals(s);
+    }
+
+    private void publishNewEventNotification(ShuffleEvent event) {
+        if (event == null || event.getId() == null || !isPublishedStatus(event.getStatus())) return;
+        String notifId = "notif-pub-evt-" + event.getId();
+        if (notificationRepository.existsById(notifId)) return;
+
+        String now = Instant.now().toString();
+        String eventTitle = event.getTitle() != null && !event.getTitle().isBlank() ? event.getTitle().trim() : "New Social Shuffle Meetup";
+        String datePart = event.getDate() != null && !event.getDate().isBlank() ? event.getDate().trim() : "Upcoming weekend";
+        String timePart = event.getTime() != null && !event.getTime().isBlank() ? " · " + event.getTime().trim() : "";
+        String venuePart = event.getVenue() != null && !event.getVenue().isBlank() ? " at " + event.getVenue().trim() : "";
+        String areaPart = event.getArea() != null && !event.getArea().isBlank() ? " (" + event.getArea().trim() + ")" : "";
+
+        NotificationItem item = new NotificationItem(
+                notifId,
+                "New Event Published: " + eventTitle,
+                datePart + timePart + venuePart + areaPart + ". Grab your seat before tables fill up!",
+                "event",
+                now,
+                false
+        );
+        item.setCreatedAt(now);
+        item.setUserId("role:participant");
+        item.setEventId(event.getId());
+        item.setChannel("in_app");
+        item.setDeliveryStatus("Sent");
+        notificationRepository.save(item);
     }
 
     @GetMapping
@@ -57,13 +96,16 @@ public class EventController {
         String now = Instant.now().toString();
         if (event.getCreatedAt() == null) event.setCreatedAt(now);
         event.setUpdatedAt(now);
-        return eventRepository.save(event);
+        ShuffleEvent saved = eventRepository.save(event);
+        publishNewEventNotification(saved);
+        return saved;
     }
 
     @PutMapping("/{id}")
     @CacheEvict(value = {"events", "communityStats"}, allEntries = true)
     public ResponseEntity<ShuffleEvent> updateEvent(@PathVariable String id, @RequestBody ShuffleEvent updates) {
         return eventRepository.findById(id).map(existing -> {
+            boolean wasPublished = isPublishedStatus(existing.getStatus());
             if (updates.getTitle() != null) existing.setTitle(updates.getTitle());
             if (updates.getDate() != null) existing.setDate(updates.getDate());
             if (updates.getTime() != null) existing.setTime(updates.getTime());
@@ -82,6 +124,9 @@ public class EventController {
             if (updates.getMapLocation() != null) existing.setMapLocation(updates.getMapLocation());
             existing.setUpdatedAt(Instant.now().toString());
             ShuffleEvent saved = eventRepository.save(existing);
+            if (!wasPublished && isPublishedStatus(saved.getStatus())) {
+                publishNewEventNotification(saved);
+            }
             return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
     }
@@ -199,6 +244,7 @@ public class EventController {
             clone.setCreatedAt(now);
             clone.setUpdatedAt(now);
             ShuffleEvent saved = eventRepository.save(clone);
+            publishNewEventNotification(saved);
             return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
     }

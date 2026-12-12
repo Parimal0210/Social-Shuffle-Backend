@@ -355,58 +355,78 @@ public class NotificationController {
     }
 
     @PostMapping("/community-announcement")
-    public ResponseEntity<?> sendCommunityAnnouncement(@RequestBody Map<String, String> body) {
-        String title = body.getOrDefault("title", "Social Shuffle Pune Community Announcement");
-        String message = body.getOrDefault("message", "");
+    public ResponseEntity<?> sendCommunityAnnouncement(@RequestBody Map<String, Object> body) {
+        String rawTitle = body != null && body.get("title") != null ? String.valueOf(body.get("title")).trim() : "";
+        String rawMessage = body != null && body.get("message") != null ? String.valueOf(body.get("message")).trim() : "";
+        if (rawTitle.isEmpty() || rawMessage.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Announcement title and message are required."
+            ));
+        }
+        String title = rawTitle.length() > 160 ? rawTitle.substring(0, 160) : rawTitle;
+        String message = rawMessage.length() > 2000 ? rawMessage.substring(0, 2000) : rawMessage;
+        boolean sendEmail = body.get("sendEmail") == null || Boolean.parseBoolean(String.valueOf(body.get("sendEmail")));
         String now = Instant.now().toString();
 
-        List<Participant> participants = participantRepository.findAll().stream()
-                .filter(p -> p.getEmail() != null && p.getEmail().contains("@"))
-                .toList();
+        // Always persist a shared in-app announcement notification visible to all participants
+        NotificationItem announcement = new NotificationItem(
+                "notif-announce-" + UUID.randomUUID().toString().substring(0, 8),
+                title,
+                message,
+                "announcement",
+                now,
+                false
+        );
+        announcement.setCreatedAt(now);
+        announcement.setUserId("role:participant");
+        announcement.setChannel(sendEmail ? "dual" : "in_app");
+        announcement.setDeliveryStatus("Sent");
+        NotificationItem savedAnnouncement = notificationRepository.save(announcement);
 
-        List<CompletableFuture<NotificationItem>> futures = participants.stream()
-                .map(p -> CompletableFuture.supplyAsync(() -> {
-                    boolean ok = emailNotificationService.sendCommunityAnnouncementEmail(p.getEmail(), p.getName(), title, message);
-                    NotificationItem item = new NotificationItem(
-                            "notif-" + UUID.randomUUID().toString().substring(0, 8),
-                            title,
-                            message,
-                            "community",
-                            now,
-                            false
-                    );
-                    item.setCreatedAt(now);
-                    item.setRecipientEmail(p.getEmail());
-                    item.setDeliveryStatus(ok ? "Sent" : "Failed");
-                    return ok ? item : null;
-                }, mailTaskExecutor))
-                .toList();
+        int emailSentCount = 0;
+        int totalParticipants = 0;
+        if (sendEmail) {
+            List<Participant> participants = participantRepository.findAll().stream()
+                    .filter(p -> p.getEmail() != null && p.getEmail().contains("@"))
+                    .toList();
+            totalParticipants = participants.size();
 
-        List<NotificationItem> sentItems = futures.stream()
-                .map(CompletableFuture::join)
-                .filter(Objects::nonNull)
-                .toList();
+            List<CompletableFuture<Boolean>> futures = participants.stream()
+                    .map(p -> CompletableFuture.supplyAsync(
+                            () -> emailNotificationService.sendCommunityAnnouncementEmail(p.getEmail(), p.getName(), title, message),
+                            mailTaskExecutor
+                    ))
+                    .toList();
 
-        if (!sentItems.isEmpty()) {
-            notificationRepository.saveAll(sentItems);
+            emailSentCount = (int) futures.stream()
+                    .map(CompletableFuture::join)
+                    .filter(Boolean.TRUE::equals)
+                    .count();
         }
 
         AuditLog audit = new AuditLog(
                 "log-" + UUID.randomUUID().toString().substring(0, 8),
                 "Admin Organizer",
-                "Community Announcement",
+                "Special Announcement Published",
                 "All Participants",
-                "Sent announcement '" + title + "' to " + sentItems.size() + " participants over email.",
+                sendEmail
+                        ? ("Published announcement '" + title + "' (in-app + " + emailSentCount + "/" + totalParticipants + " emails sent).")
+                        : ("Published in-app announcement '" + title + "' to all participants."),
                 Instant.now().toString()
         );
         auditLogRepository.save(audit);
 
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "sentCount", sentItems.size(),
-                "totalParticipants", participants.size(),
-                "message", "Broadcasted community announcement to " + sentItems.size() + " participants."
-        ));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("notification", savedAnnouncement);
+        resp.put("sentCount", emailSentCount);
+        resp.put("totalParticipants", totalParticipants);
+        resp.put("emailDispatched", sendEmail);
+        resp.put("message", sendEmail
+                ? ("Special announcement published to all participants (" + emailSentCount + "/" + totalParticipants + " emails delivered).")
+                : "Special announcement published to all participants' notification feeds.");
+        return ResponseEntity.ok(resp);
     }
 
     @GetMapping("/event/{eventId}")

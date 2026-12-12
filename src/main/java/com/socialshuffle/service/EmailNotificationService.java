@@ -495,6 +495,52 @@ public class EmailNotificationService {
         }
     }
 
+    @Async("mailTaskExecutor")
+    public void sendEventCapacityMilestoneAdminAlertAsync(ShuffleEvent event, int milestonePct, int filledSeats, int capacity) {
+        if (event == null || capacity <= 0) return;
+        try {
+            String adminEmail = resolveAdminEmail();
+            if (!adminEmail.isEmpty()) {
+                int actualPct = Math.min(100, (int) Math.round((filledSeats * 100.0) / capacity));
+                boolean isSoldOut = milestonePct >= 100;
+                String accentHex = isSoldOut ? "#EF4444" : (milestonePct >= 90 ? "#FF751F" : "#4AB4A4");
+                String eventTitle = escapeHtml(nonEmpty(event.getTitle(), "Social Shuffle Meetup"));
+                String venue = escapeHtml(nonEmpty(event.getVenue(), "Pune Venue"));
+                String dateStr = escapeHtml(nonEmpty(event.getDate(), "Upcoming"));
+                String headline = isSoldOut
+                        ? "100% Seats Filled — Sold Out!"
+                        : (milestonePct + "% Seats Filled Milestone");
+                String subject = isSoldOut
+                        ? ("[Sold Out] 100% Seats Filled: " + nonEmpty(event.getTitle(), "Meetup"))
+                        : ("[" + milestonePct + "% Full] " + nonEmpty(event.getTitle(), "Meetup") + " (" + filledSeats + "/" + capacity + " seats)");
+
+                String body = "<p style='margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#CBD5E1;'>"
+                        + "<strong>" + eventTitle + "</strong> just crossed the <strong style='color:" + accentHex + ";'>"
+                        + milestonePct + "% capacity</strong> mark.</p>"
+                        + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background-color:#1A255C;border:1px solid #283677;border-radius:12px;margin-bottom:16px;'>"
+                        + buildDetailRow("Event", eventTitle, "#F8FAFC")
+                        + buildDetailRow("Seats Booked", filledSeats + " / " + capacity + " (" + actualPct + "%)", accentHex)
+                        + buildDetailRow("Remaining Seats", String.valueOf(Math.max(0, capacity - filledSeats)), "#FFD230")
+                        + buildDetailRow("Venue &amp; Date", venue + " &bull; " + dateStr, "#CBD5E1")
+                        + "</table>";
+
+                String html = buildThemedEmail(
+                        "ADMIN • CAPACITY ALERT",
+                        headline,
+                        eventTitle,
+                        accentHex,
+                        "#FFD230",
+                        body,
+                        "Review live roster and capacity in Admin Console &rarr; Events &amp; Live Attendance."
+                );
+                dispatchEmail(adminEmail, subject, html,
+                        event.getTitle() + " reached " + milestonePct + "% capacity (" + filledSeats + "/" + capacity + " seats filled).");
+            }
+        } catch (Exception e) {
+            logger.warn("Async seat capacity milestone alert failed: {}", e.getMessage());
+        }
+    }
+
     // =========================================================================
     // Existing Sync Helpers Upgraded to Real Dispatch
     // =========================================================================

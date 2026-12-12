@@ -99,6 +99,9 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         if (path.startsWith("/api/registrations") && path.contains("/payment")) return true;
 
+        if ("/api/notifications".equals(path) && "POST".equalsIgnoreCase(method)) {
+            return true;
+        }
         if (path.startsWith("/api/notifications/event-broadcast")
                 || path.startsWith("/api/notifications/events/")
                 || path.startsWith("/api/notifications/push-notification/")

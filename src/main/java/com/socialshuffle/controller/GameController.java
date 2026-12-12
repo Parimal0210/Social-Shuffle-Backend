@@ -1,13 +1,16 @@
 package com.socialshuffle.controller;
 
 import com.socialshuffle.model.Game;
+import com.socialshuffle.model.NotificationItem;
 import com.socialshuffle.repository.GameRepository;
+import com.socialshuffle.repository.NotificationItemRepository;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,9 +21,12 @@ import java.util.UUID;
 public class GameController {
 
     private final GameRepository gameRepository;
+    private final NotificationItemRepository notificationRepository;
 
-    public GameController(GameRepository gameRepository) {
+    public GameController(GameRepository gameRepository,
+                          NotificationItemRepository notificationRepository) {
         this.gameRepository = gameRepository;
+        this.notificationRepository = notificationRepository;
     }
 
     @GetMapping
@@ -48,7 +54,33 @@ public class GameController {
         String now = Instant.now().toString();
         if (game.getCreatedAt() == null) game.setCreatedAt(now);
         game.setUpdatedAt(now);
-        return gameRepository.save(game);
+        Game saved = gameRepository.save(game);
+
+        if (saved.getName() != null && !saved.getName().isBlank()) {
+            String notifId = "notif-lib-game-" + saved.getId();
+            if (!notificationRepository.existsById(notifId)) {
+                List<String> meta = new ArrayList<>();
+                if (saved.getCategory() != null && !saved.getCategory().isBlank()) meta.add(saved.getCategory().trim());
+                if (saved.getPlayers() != null && !saved.getPlayers().isBlank()) meta.add(saved.getPlayers().trim());
+                if (saved.getDuration() != null && !saved.getDuration().isBlank()) meta.add(saved.getDuration().trim());
+                String details = meta.isEmpty() ? "" : " (" + String.join(" · ", meta) + ")";
+
+                NotificationItem item = new NotificationItem(
+                        notifId,
+                        "New Game in Library: " + saved.getName().trim(),
+                        saved.getName().trim() + details + " has been added to the Social Shuffle library. Try it at our next meetup!",
+                        "library",
+                        now,
+                        false
+                );
+                item.setCreatedAt(now);
+                item.setUserId("role:participant");
+                item.setChannel("in_app");
+                item.setDeliveryStatus("Sent");
+                notificationRepository.save(item);
+            }
+        }
+        return saved;
     }
 
     @PutMapping("/{id}")

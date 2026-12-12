@@ -1,6 +1,7 @@
 package com.socialshuffle.controller;
 
 import com.socialshuffle.model.GuestInfo;
+import com.socialshuffle.model.NotificationItem;
 import com.socialshuffle.model.Participant;
 import com.socialshuffle.model.Registration;
 import com.socialshuffle.model.ShuffleEvent;
@@ -25,12 +26,15 @@ import java.util.*;
 @CrossOrigin(origins = "*")
 public class RegistrationController {
 
+    private static final int[] SEAT_MILESTONES = {25, 50, 90, 100};
+
     private final RegistrationRepository registrationRepository;
     private final ParticipantRepository participantRepository;
     private final GameRepository gameRepository;
     private final ShuffleEventRepository shuffleEventRepository;
     private final UserRepository userRepository;
     private final UserCredentialRepository userCredentialRepository;
+    private final NotificationItemRepository notificationRepository;
     private final EmailNotificationService emailNotificationService;
     private final CacheManager cacheManager;
     private final PasswordSecurityUtil passwordSecurityUtil;
@@ -41,6 +45,7 @@ public class RegistrationController {
                                   ShuffleEventRepository shuffleEventRepository,
                                   UserRepository userRepository,
                                   UserCredentialRepository userCredentialRepository,
+                                  NotificationItemRepository notificationRepository,
                                   EmailNotificationService emailNotificationService,
                                   CacheManager cacheManager,
                                   PasswordSecurityUtil passwordSecurityUtil) {
@@ -50,6 +55,7 @@ public class RegistrationController {
         this.shuffleEventRepository = shuffleEventRepository;
         this.userRepository = userRepository;
         this.userCredentialRepository = userCredentialRepository;
+        this.notificationRepository = notificationRepository;
         this.emailNotificationService = emailNotificationService;
         this.cacheManager = cacheManager;
         this.passwordSecurityUtil = passwordSecurityUtil;
@@ -85,15 +91,68 @@ public class RegistrationController {
         }
     }
 
+    private void triggerSeatCapacityMilestoneIfCrossed(ShuffleEvent evt, int previousSeats, int currentSeats) {
+        if (evt == null || evt.getId() == null || evt.getCapacity() <= 0 || currentSeats <= previousSeats) {
+            return;
+        }
+        int capacity = evt.getCapacity();
+        double prevPct = (previousSeats * 100.0) / capacity;
+        double currPct = (currentSeats * 100.0) / capacity;
+
+        int highestCrossed = -1;
+        for (int milestone : SEAT_MILESTONES) {
+            if (currPct >= milestone && prevPct < milestone) {
+                highestCrossed = milestone;
+            }
+        }
+        if (highestCrossed < 0) return;
+
+        String notifId = "notif-admin-seat-" + evt.getId() + "-" + highestCrossed;
+        if (notificationRepository.existsById(notifId)) return;
+
+        String now = Instant.now().toString();
+        String eventTitle = evt.getTitle() != null && !evt.getTitle().isBlank() ? evt.getTitle().trim() : "Meetup";
+        int roundedPct = Math.min(100, (int) Math.round(currPct));
+        String title = highestCrossed >= 100
+                ? ("100% Seats Filled (Sold Out): " + eventTitle)
+                : (highestCrossed + "% Seats Filled: " + eventTitle);
+        String venuePart = evt.getVenue() != null && !evt.getVenue().isBlank() ? (" at " + evt.getVenue().trim()) : "";
+        String datePart = evt.getDate() != null && !evt.getDate().isBlank() ? (" (" + evt.getDate().trim() + ")") : "";
+        String suffix = highestCrossed >= 100
+                ? " All spots are booked!"
+                : (highestCrossed >= 90 ? " Almost sold out!" : (highestCrossed >= 50 ? " Halfway full!" : ""));
+        String message = currentSeats + "/" + capacity + " seats (" + roundedPct + "%) are now booked for "
+                + eventTitle + venuePart + datePart + "." + suffix;
+
+        NotificationItem item = new NotificationItem(
+                notifId,
+                title,
+                message,
+                "admin_capacity",
+                now,
+                false
+        );
+        item.setCreatedAt(now);
+        item.setUserId("role:admin");
+        item.setEventId(evt.getId());
+        item.setChannel("dual");
+        item.setDeliveryStatus("Sent");
+        notificationRepository.save(item);
+
+        emailNotificationService.sendEventCapacityMilestoneAdminAlertAsync(evt, highestCrossed, currentSeats, capacity);
+    }
+
     private void syncEventCounts(String eventId) {
         if (eventId == null || eventId.trim().isEmpty()) return;
         shuffleEventRepository.findById(eventId.trim()).ifPresent(evt -> {
+            int previousRegistered = evt.getRegisteredCount();
             int registered = registrationRepository.sumActivePaxByEventId(eventId.trim());
             int checkedIn = registrationRepository.sumCheckedInPaxByEventId(eventId.trim());
             evt.setRegisteredCount(registered);
             evt.setCheckedInCount(checkedIn);
             evt.setUpdatedAt(Instant.now().toString());
-            shuffleEventRepository.save(evt);
+            ShuffleEvent savedEvt = shuffleEventRepository.save(evt);
+            triggerSeatCapacityMilestoneIfCrossed(savedEvt, previousRegistered, registered);
         });
         evictCache("events", "communityStats");
     }
