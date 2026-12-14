@@ -375,7 +375,7 @@ public class DatabaseInitializationService implements CommandLineRunner {
             cs.setTotalEvents(34);
             cs.setTotalGames(85);
             cs.setTotalCheckins(0);
-            cs.setActiveAreas("[\"Koregaon Park\",\"Baner\",\"Viman Nagar\",\"FC Road / Deccan\",\"Aundh\",\"Kothrud\",\"Kalyani Nagar\",\"Wakad\"]");
+            cs.setActiveAreas("[\"Koregaon Park\",\"Baner\",\"Viman Nagar\",\"Kalyani Nagar\",\"Kothrud\",\"FC Road / Deccan\",\"Aundh\",\"Wakad\",\"Pimple Saudagar\",\"Hinjewadi\",\"Balewadi\",\"Bavdhan\",\"Pashan\",\"Kharadi\",\"Magarpatta\",\"Hadapsar\",\"Wadgaon Sheri\",\"Wanowrie\",\"Kondhwa\",\"NIBM / Undri\",\"Camp / Bund Garden\",\"Shivajinagar\",\"Karve Nagar\",\"Bibwewadi\",\"Sinhagad Road\"]");
             cs.setUpdatedBy("System Init");
             cs.setUpdatedAt(Instant.now().toString());
             communityStatsRepository.save(cs);

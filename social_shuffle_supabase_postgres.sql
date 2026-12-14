@@ -756,6 +756,9 @@ CREATE TABLE IF NOT EXISTS volunteers (
 
 CREATE INDEX IF NOT EXISTS idx_volunteers_email ON volunteers (email);
 CREATE INDEX IF NOT EXISTS idx_volunteers_status ON volunteers (status);
+CREATE INDEX IF NOT EXISTS idx_registrations_event_status ON registrations (event_id, attendance_status);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_type ON notifications (user_id, type);
+CREATE INDEX IF NOT EXISTS idx_participants_area ON participants (area);
 
 -- Sync canonical community_stats row (`community-stats-main`)
 INSERT INTO community_stats (id, total_members, total_events, total_games, total_checkins, active_areas, payload_json, updated_at, updated_by)
@@ -765,9 +768,9 @@ VALUES (
     36,
     50,
     0,
-    '["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","FC Road","Kothrud","Wakad","Bavdhan"]',
-    '{"id":"community-stats-main","membersCount":"1,400+","membersCountNumeric":1400,"gamesTaught":"50+","gamesTaughtNumeric":50,"soloPercentage":"80%","soloPercentageNumeric":80,"eventsHosted":"36+","eventsHostedLabel":"Weekly","eventsHostedNumeric":36,"neighborhoods":["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","FC Road","Kothrud","Wakad","Bavdhan"],"heroHeadline":"Pune''s Coolest Board Game Meetups","heroSchedule":"Every Saturday & Sunday across Pune''s top cafes","heroDescription":"Show up solo or with friends. Learn any game in 5 minutes and share unforgettable tabletop evenings across Pune.","communityTagline":"Roll Dice. Meet Pune.","whyJoinText":"Over 80% of first-timers arrive solo and leave with a new weekend tabletop crew.","curatedMatchmakingText":"Our table hosts match you by vibe, strategy depth, and group size so nobody sits on the sidelines."}',
-    '2026-12-08T00:00:00Z',
+    '["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","Kothrud","FC Road / Deccan","Aundh","Wakad","Pimple Saudagar","Hinjewadi","Balewadi","Bavdhan","Pashan","Kharadi","Magarpatta","Hadapsar","Wadgaon Sheri","Wanowrie","Kondhwa","NIBM / Undri","Camp / Bund Garden","Shivajinagar","Karve Nagar","Bibwewadi","Sinhagad Road"]',
+    '{"id":"community-stats-main","membersCount":"1,400+","membersCountNumeric":1400,"gamesTaught":"50+","gamesTaughtNumeric":50,"soloPercentage":"80%","soloPercentageNumeric":80,"eventsHosted":"36+","eventsHostedLabel":"Weekly","eventsHostedNumeric":36,"neighborhoods":["Koregaon Park","Baner","Viman Nagar","Kalyani Nagar","Kothrud","FC Road / Deccan","Aundh","Wakad","Pimple Saudagar","Hinjewadi","Balewadi","Bavdhan","Pashan","Kharadi","Magarpatta","Hadapsar","Wadgaon Sheri","Wanowrie","Kondhwa","NIBM / Undri","Camp / Bund Garden","Shivajinagar","Karve Nagar","Bibwewadi","Sinhagad Road"],"heroHeadline":"Pune''s Coolest Board Game Meetups","heroSchedule":"Every Saturday & Sunday across Pune''s top cafes","heroDescription":"Show up solo or with friends. Learn any game in 5 minutes and share unforgettable tabletop evenings across Pune.","communityTagline":"Roll Dice. Meet Pune.","whyJoinText":"Over 80% of first-timers arrive solo and leave with a new weekend tabletop crew.","curatedMatchmakingText":"Our table hosts match you by vibe, strategy depth, and group size so nobody sits on the sidelines."}',
+    '2026-12-14T00:00:00Z',
     'System Sync'
 )
 ON CONFLICT (id) DO NOTHING;

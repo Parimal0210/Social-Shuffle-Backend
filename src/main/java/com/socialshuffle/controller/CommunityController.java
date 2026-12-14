@@ -170,7 +170,12 @@ public class CommunityController {
         map.put("eventsHosted", "36+");
         map.put("eventsHostedLabel", "Weekly");
         map.put("eventsHostedNumeric", 36);
-        map.put("neighborhoods", Arrays.asList("Koregaon Park", "Baner", "Viman Nagar", "Kalyani Nagar", "FC Road", "Kothrud", "Wakad", "Bavdhan"));
+        map.put("neighborhoods", Arrays.asList(
+                "Koregaon Park", "Baner", "Viman Nagar", "Kalyani Nagar", "Kothrud", "FC Road / Deccan",
+                "Aundh", "Wakad", "Pimple Saudagar", "Hinjewadi", "Balewadi", "Bavdhan", "Pashan",
+                "Kharadi", "Magarpatta", "Hadapsar", "Wadgaon Sheri", "Wanowrie", "Kondhwa",
+                "NIBM / Undri", "Camp / Bund Garden", "Shivajinagar", "Karve Nagar", "Bibwewadi", "Sinhagad Road"
+        ));
         map.put("heroHeadline", "Pune's Coolest Board Game Meetups");
         map.put("heroSchedule", "Every Saturday & Sunday across Pune's top cafes");
         map.put("heroDescription", "Show up solo or with friends. Learn any game in 5 minutes and share unforgettable tabletop evenings across Pune.");
