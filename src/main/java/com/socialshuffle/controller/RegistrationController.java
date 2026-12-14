@@ -233,8 +233,8 @@ public class RegistrationController {
                 }
             }
             // Non-admin callers cannot self-mark Checked In on creation
-            if ("Checked In".equalsIgnoreCase(registration.getAttendanceStatus()) || registration.getAttendanceStatus() == null || registration.getAttendanceStatus().isBlank()) {
-                registration.setAttendanceStatus("Registered");
+            if ("Checked In".equalsIgnoreCase(registration.getAttendanceStatus()) || registration.getAttendanceStatus() == null || registration.getAttendanceStatus().isBlank() || "Registered".equalsIgnoreCase(registration.getAttendanceStatus())) {
+                registration.setAttendanceStatus("Pending");
             }
             // Require a Razorpay payment ID for Confirmed status unless ticket is free
             boolean hasPaymentRef = registration.getRazorpayPaymentId() != null && !registration.getRazorpayPaymentId().isBlank();
@@ -255,7 +255,9 @@ public class RegistrationController {
         if (registration.getRegisteredAt() == null) registration.setRegisteredAt(now);
         if (registration.getCreatedAt() == null) registration.setCreatedAt(now);
         registration.setUpdatedAt(now);
-        if (registration.getAttendanceStatus() == null) registration.setAttendanceStatus("Registered");
+        if (registration.getAttendanceStatus() == null || registration.getAttendanceStatus().isBlank() || "Registered".equalsIgnoreCase(registration.getAttendanceStatus())) {
+            registration.setAttendanceStatus("Pending");
+        }
         if (registration.getPaymentStatus() == null) registration.setPaymentStatus("Pending");
         if (registration.getPaymentMethod() == null) registration.setPaymentMethod("UPI");
         if (registration.getPaxCount() < 1) registration.setPaxCount(1);
