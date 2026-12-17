@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SecurityHeadersFilter implements Filter {
 
-    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:5173,https://socialshufflepune.com,https://www.socialshufflepune.com,https://socialshuffle.in,https://www.socialshuffle.in}")
+    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:5173,https://social-shuffle-ps.onrender.com,https://socialshufflepune.com,https://www.socialshufflepune.com,https://socialshuffle.in,https://www.socialshuffle.in}")
     private String allowedOrigins;
 
     @Override
@@ -80,6 +80,7 @@ public class SecurityHeadersFilter implements Filter {
             return "localhost".equalsIgnoreCase(host)
                     || "127.0.0.1".equals(host)
                     || host.endsWith(".run.app")
+                    || host.equalsIgnoreCase("social-shuffle-ps.onrender.com")
                     || host.endsWith(".socialshufflepune.com")
                     || host.equalsIgnoreCase("socialshufflepune.com")
                     || host.endsWith(".socialshuffle.in")
